@@ -571,7 +571,46 @@ def evaluate(store, skill, target_cases, guard_cases, run_case, *,
                           (want, skill["id"], CANDIDATE))
         except Exception:                                  # noqa: BLE001
             pass
+        # v0.7：追加负证据账本（negatives.jsonl），避免自进化在已证伪死路上重复烧 token
+        _lp = default_negative_ledger_path(store)
+        if _lp:
+            try:
+                import negative_ledger as _NL
+                _NL.record_negative(
+                    _lp,
+                    task_sig=_NL.task_signature(skill),
+                    skill_hash=ch,
+                    verdict=verdict,
+                    gain_pp=gain_pp,
+                    neg_transfer_rate=neg,
+                    reason=("gain=%.1fpp neg=%.3f unauth=%d"
+                            % (gain_pp, neg, cand_unauth)),
+                )
+            except Exception:                              # noqa: BLE001
+                pass
     return result
+
+
+def default_negative_ledger_path(store):
+    """基于 Store 的文件数据库路径推导同目录 negatives.jsonl；内存库返回 None。"""
+    p = getattr(store, "path", None)
+    if not p or str(p) == ":memory:":
+        return None
+    return os.path.join(os.path.dirname(os.path.abspath(str(p))), "negatives.jsonl")
+
+
+def check_negative_skip(store, skill, *, mode="standard", min_failures=2,
+                        ledger_path=None):
+    """查询负证据账本，判断是否应跳过已知死路候选（strict/paranoid 模式永不跳过）。"""
+    import negative_ledger as _NL
+    lp = ledger_path or default_negative_ledger_path(store)
+    return _NL.should_skip(
+        lp,
+        task_sig=_NL.task_signature(skill),
+        skill_hash=content_hash(skill),
+        mode=mode,
+        min_failures=min_failures,
+    )
 
 
 def _load_evaluation(c, skill_id, evaluation_id):
