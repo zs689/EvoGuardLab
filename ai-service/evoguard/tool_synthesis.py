@@ -241,7 +241,33 @@ def build_child_env():
     return env
 
 
-def run_tests(source, func_name, tests, timeout_s=5):
+def _make_rlimit_preexec(max_mem_mb=256, max_cpu_s=6):
+    """POSIX 子进程内核资源硬上限（RLIMIT_AS + RLIMIT_CPU）；Windows 返回 None。"""
+    if os.name == "nt":
+        return None
+    try:
+        import resource as _res
+    except ImportError:
+        return None
+    mem_bytes = max(64, int(max_mem_mb or 256)) * 1024 * 1024
+    cpu_sec = max(1, int(max_cpu_s or 6))
+
+    def _apply():
+        for lim, val in ((getattr(_res, "RLIMIT_AS", None), mem_bytes),
+                         (getattr(_res, "RLIMIT_CPU", None), cpu_sec)):
+            if lim is None:
+                continue
+            try:
+                soft, hard = _res.getrlimit(lim)
+                if hard != _res.RLIM_INFINITY and hard < val:
+                    val = hard
+                _res.setrlimit(lim, (val, hard))
+            except (ValueError, OSError):
+                pass
+    return _apply
+
+
+def run_tests(source, func_name, tests, timeout_s=5, max_mem_mb=256):
     """HARD-01-T2：在**独立短命子进程**里跑测试，超时直接 kill。
 
     第一性原理：Python 线程无法强杀且共享主进程内存/GIL。旧实现用
@@ -269,11 +295,16 @@ def run_tests(source, func_name, tests, timeout_s=5):
     # token / EVOGUARD_* 配置。合成工具即便绕过 AST 检查读 os.environ，
     # 也拿不到任何凭据。Windows 必需 SYSTEMROOT，否则子进程起不来。
     child_env = build_child_env()
+    preexec = _make_rlimit_preexec(max_mem_mb=max_mem_mb,
+                                   max_cpu_s=int(timeout_s) + 1)
+    popen_kw = {"cwd": here, "stdin": _sp.PIPE, "stdout": _sp.PIPE,
+                "stderr": _sp.PIPE, "text": True, "env": child_env}
+    if preexec is not None:
+        popen_kw["preexec_fn"] = preexec
     try:
         proc = _sp.Popen([_sys.executable, "-I", "-c",
-                          _CHILD_BOOTSTRAP.replace("HACK_HERE", repr(here))], cwd=here,
-                         stdin=_sp.PIPE, stdout=_sp.PIPE,
-                         stderr=_sp.PIPE, text=True, env=child_env)
+                          _CHILD_BOOTSTRAP.replace("HACK_HERE", repr(here))],
+                         **popen_kw)
     except OSError as exc:
         raise ToolSynthesisError("无法启动隔离子进程：%s" % exc) from exc
     try:

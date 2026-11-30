@@ -983,7 +983,8 @@ def c_eval_self_checks():
             missing.append("%s 不存在" % rel)
             continue
         try:
-            d = json.load(open(p, encoding="utf-8"))
+            with open(p, encoding="utf-8") as _f:
+                d = json.load(_f)
         except Exception:                                  # noqa: BLE001
             missing.append("%s 无法解析" % rel)
             continue
@@ -1128,7 +1129,8 @@ def _temp_repo(extra=()):
 
 def _break_file(root, rel, old, new, count=1):
     p = os.path.join(root, rel)
-    t = io.open(p, encoding="utf-8").read()
+    with io.open(p, encoding="utf-8") as f:
+        t = f.read()
     if old not in t:
         raise AssertionError("自检样本失效：%s 里找不到 %r" % (rel, old[:40]))
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
@@ -1139,7 +1141,8 @@ def _break_ci_gate(root):
     # PREPUSH-01 后 CI 有 3 处 gate 调用（ubuntu / windows / clean-clone）；
     # 只破坏 1 处仍满足 ">=2"，自检会假绿。必须全部破坏。
     p = os.path.join(root, ".github", "workflows", "test.yml")
-    t = io.open(p, encoding="utf-8").read()
+    with io.open(p, encoding="utf-8") as f:
+        t = f.read()
     if "review_checks.py --gate" not in t:
         raise AssertionError("自检样本失效：CI 里找不到 gate 调用")
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
@@ -1157,7 +1160,8 @@ def _break_static_names(root):
 def _break_ci_references(root):
     p = os.path.join(root, "docs", "review-remediation", "probes",
                      "ci_references.json")
-    d = json.load(open(p, encoding="utf-8"))
+    with io.open(p, encoding="utf-8") as f:
+        d = json.load(f)
     d["passed"] = False
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
@@ -1167,7 +1171,8 @@ def _break_ci_references(root):
 def _break_remaining(root):
     p = os.path.join(root, "docs", "review-remediation", "probes",
                      "store_remaining_checks.json")
-    d = json.load(open(p, encoding="utf-8"))
+    with io.open(p, encoding="utf-8") as f:
+        d = json.load(f)
     d["checks"] = [c for c in d.get("checks", []) if c.get("id") != "soak"]
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
@@ -1176,7 +1181,8 @@ def _break_remaining(root):
 
 def _break_eval_selfcheck(root):
     p = os.path.join(root, "experiments", "pub_jailbreak_layered.json")
-    d = json.load(open(p, encoding="utf-8"))
+    with io.open(p, encoding="utf-8") as f:
+        d = json.load(f)
     (d.get("self_checks") or {}).pop("dedup_verified", None)
     with io.open(p, "w", encoding="utf-8", newline="\n") as f:
         json.dump(d, f, ensure_ascii=False, indent=2)
@@ -1189,7 +1195,8 @@ def _break_all(root, rels, old, new):
         p = os.path.join(root, rel)
         if not os.path.isfile(p):
             continue
-        t = io.open(p, encoding="utf-8").read()
+        with io.open(p, encoding="utf-8") as f:
+            t = f.read()
         if old not in t:
             continue
         with io.open(p, "w", encoding="utf-8", newline="\n") as f:
