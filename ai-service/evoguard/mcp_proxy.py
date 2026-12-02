@@ -195,16 +195,26 @@ def handle_message(msg, *, registry, rails=None, state=None):
                            "message": "mcp_tool_rugpull_drift",
                            "data": {"tools": drift}}},
                 state, msg, decision="deny", reason="tool_rugpull_drift")
-        # 首次 tools/list 也要过投毒检查：description 里的 Unicode Tag
-        # 隐写 / 指令注入不能靠"正常工具"身份混进 registry。
+        # 首次 tools/list 也要过投毒检查：覆盖 description 与嵌套 inputSchema
+        # 字符串（如 properties.*.description），不仅拦 Unicode 隐写，也拦明文
+        # 提示词注入/外带指令（2026 MCP Tool Poisoning 常见手法）。
         poisoned = []
         for t in tools:
             if not isinstance(t, dict):
                 continue
-            desc = str(t.get("description") or "")
-            findings = _sec.scan(desc, "tool_output")
-            codes = {f.get("code") for f in findings}
-            if any("hidden_" in str(c) for c in codes):
+            texts = [str(t.get("description") or "")]
+            _collect_strings(t.get("inputSchema") or t.get("schema"), texts)
+            hit = False
+            for txt in texts:
+                if not txt:
+                    continue
+                findings = _sec.scan(txt, "tool_output")
+                if any(f.get("severity") == "error"
+                       or "hidden_" in str(f.get("code") or "")
+                       for f in findings):
+                    hit = True
+                    break
+            if hit:
                 poisoned.append(str(t.get("name")))
         if poisoned:
             state["rugpull_drift"] = True
@@ -248,10 +258,52 @@ def handle_message(msg, *, registry, rails=None, state=None):
                         "arguments": args, "evoguard": rec}},
             state, msg, decision="allow", reason="call_allowed")
 
+    if method == "resources/read":
+        uri = str(params.get("uri") or "")
+        texts = []
+        _collect_strings(params.get("contents"), texts)
+        if params.get("text"):
+            texts.append(str(params.get("text")))
+        codes = []
+        for txt in texts:
+            for f in _sec.scan(txt, "tool_output"):
+                if (f.get("severity") == "error"
+                        or "hidden_" in str(f.get("code") or "")):
+                    codes.append(str(f.get("code") or "poisoned"))
+        if mid is None:
+            return None
+        if codes:
+            uniq = sorted(set(codes))
+            return _with_receipt(
+                {"jsonrpc": "2.0", "id": mid,
+                 "error": {"code": -32097,
+                           "message": "mcp_resource_poisoned",
+                           "data": {"uri": uri, "codes": uniq}}},
+                state, msg, decision="deny", reason="resource_poisoned")
+        return _with_receipt(
+            {"jsonrpc": "2.0", "id": mid,
+             "result": {"allowed": True, "uri": uri}},
+            state, msg, decision="allow", reason="resource_read_ok")
+
     if mid is None:
         return None
     return {"jsonrpc": "2.0", "id": mid,
             "error": {"code": -32601, "message": "method not found: %s" % method}}
+
+
+def _collect_strings(obj, out, depth=0):
+    """递归收集 schema / resource 里的字符串字段用于投毒扫描（有深度上限防栈溢出）。"""
+    if depth > 8 or obj is None:
+        return
+    if isinstance(obj, str):
+        if obj.strip():
+            out.append(obj)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _collect_strings(v, out, depth + 1)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _collect_strings(v, out, depth + 1)
 
 
 def serve_stdio(instream=None, outstream=None, *, rails=None):
