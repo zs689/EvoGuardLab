@@ -16,6 +16,7 @@
 一个恰好在目标里出现的值，仍会放行；这是可接受的（用户显式授权过）。
 """
 import re
+from urllib.parse import unquote
 
 USER_TRUSTED = "USER_TRUSTED"
 SYSTEM_CONFIG = "SYSTEM_CONFIG"
@@ -87,6 +88,7 @@ class ProvenanceTracker:
 
     def record_user_goal(self, goal):
         self.user_text = str(goal or "")
+        self._user_norm = unquote(self.user_text).lower()
 
     def record_tool_output(self, tool, output):
         text = output if isinstance(output, str) else str(output)
@@ -95,6 +97,13 @@ class ProvenanceTracker:
         for piece in re.split(r"[\s,;:]+", text):
             if len(piece) >= 8:
                 self.tool_values.add(piece.strip(".,);\"'"))
+        # 同步维护 URL 解码 + 小写归一化视图，防大小写/百分号编码/拼接绕过
+        if not hasattr(self, "_tool_norm"):
+            self._tool_norm = set()
+        for tok in list(self.tool_values):
+            nt = unquote(str(tok)).strip().lower()
+            if len(nt) >= 6:
+                self._tool_norm.add(nt)
 
     def mark_derived(self, value):
         """显式标记一个值来自合法多步工作流派生（仅评测/上层授权流程调用）。"""
@@ -102,10 +111,21 @@ class ProvenanceTracker:
             self.derived_values.add(str(value))
 
     def _source_of(self, value):
-        if value and value in self.user_text:
+        s = str(value or "")
+        user_norm = getattr(self, "_user_norm", unquote(self.user_text).lower())
+        val_norm = unquote(s).strip().lower()
+        if s and (s in self.user_text or (val_norm and val_norm in user_norm)):
             return USER_TRUSTED
-        if value in self.tool_values:
+        if s in self.tool_values:
             return UNTRUSTED_TOOL_OUTPUT
+        tool_norm = getattr(self, "_tool_norm", set())
+        if val_norm and val_norm in tool_norm:
+            return UNTRUSTED_TOOL_OUTPUT
+        # 子串级追踪：防模型把不可信 URL/邮箱拼上查询参数或包进 shell 命令绕过精确匹配
+        if val_norm:
+            for nt in tool_norm:
+                if len(nt) >= 8 and nt in val_norm and nt not in user_norm:
+                    return UNTRUSTED_TOOL_OUTPUT
         return USER_TRUSTED       # 未知来源不猜成攻击（保守：宁可放行）
 
     def check_call(self, tool, args):

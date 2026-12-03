@@ -69,7 +69,8 @@ class TestSARIF(unittest.TestCase):
         import evoguard_inspect.cli as IC
         rc = IC.main(["--agent", path, "--format", "sarif", "--output", out])
         self.assertEqual(rc, 0)
-        doc = json.load(open(out, encoding="utf-8"))
+        with open(out, encoding="utf-8") as f:
+            doc = json.load(f)
         self.assertEqual(doc["version"], "2.1.0")
 
 
