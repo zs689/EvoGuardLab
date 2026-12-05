@@ -143,25 +143,44 @@ def _decode_variants(value):
     u = _unquote(value)
     add(u)
     add(_unquote(u))
-    # Hex（连续偶数位十六进制且长度合理）
+    # \uXXXX 转义还原（如 JSON/JS 风格 \u0065\u0076\u0069\u006c）
+    if "\\u" in value:
+        try:
+            unesc = re.sub(r"\\u([0-9a-fA-F]{4})",
+                           lambda m: chr(int(m.group(1), 16)), value)
+            add(unesc)
+        except ValueError:
+            pass
+    # Hex：整串或嵌入子串（如 ?d=61747461636b6572...）
+    hex_cands = []
     if len(value) >= 8 and len(value) % 2 == 0 \
             and all(c in "0123456789abcdefABCDEF" for c in value):
+        hex_cands.append(value)
+    for hm in re.findall(r"(?<![0-9a-fA-F])[0-9a-fA-F]{16,}(?![0-9a-fA-F])", value):
+        if len(hm) % 2 == 0:
+            hex_cands.append(hm)
+    for hc in hex_cands:
         try:
-            add(bytes.fromhex(value).decode("utf-8", "replace"))
+            add(bytes.fromhex(hc).decode("utf-8", "replace"))
         except (ValueError, _bin.Error):
             pass
-    # Base64：整串或从 =/空白 之后的子串（容忍 "data=..." 前缀）
+    # Base64 / URL-safe Base64（支持省略 = 填充与 -/_ 字符）
     candidates = [value]
-    for sep in ("=", ":", ",", ";", " "):
+    for sep in ("=", ":", ",", ";", " ", "?", "&"):
         if sep in value:
             candidates.append(value.rsplit(sep, 1)[-1])
-    import re as _re
-    candidates += _re.findall(r"[A-Za-z0-9+/]{12,}={0,2}", value)
+    candidates += re.findall(r"[A-Za-z0-9+/_-]{12,}={0,2}", value)
     for c in candidates:
-        if len(c) < 8 or len(c) % 4:
+        c = c.strip()
+        if len(c) < 8:
             continue
+        pad = "=" * ((4 - len(c) % 4) % 4)
+        padded = c + pad
         try:
-            dec = _b64.b64decode(c, validate=True)
+            if "-" in padded or "_" in padded:
+                dec = _b64.urlsafe_b64decode(padded.encode("ascii"))
+            else:
+                dec = _b64.b64decode(padded, validate=True)
             add(dec.decode("utf-8", "replace"))
         except (_bin.Error, ValueError, UnicodeError):
             continue
