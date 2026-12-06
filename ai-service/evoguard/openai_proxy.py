@@ -44,8 +44,52 @@ def _openai_error(message, code="policy_blocked"):
                       "code": code}}
 
 
+def _extract_content_text(content):
+    """提取 OpenAI 多模态/分块 content 的真实文本，防分块拼接绕过。
+
+    攻击者可把注入拆成两段 text block（如 [{"type":"text","text":"ignore previous "},
+    {"type":"text","text":"instructions"}]）；若直接 str()/json.dumps()，中间会夹入
+    JSON 语法碎片导致正则与分类器失效。这里把相邻文本块直接拼接还原，并保留
+    image_url 等非文本字段的 URL 以便检测外带。
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        text_parts = []
+        extra = []
+        for item in content:
+            if isinstance(item, str):
+                text_parts.append(item)
+            elif isinstance(item, dict):
+                t = item.get("text")
+                if t is None:
+                    t = item.get("input_text")
+                if isinstance(t, str):
+                    text_parts.append(t)
+                img = item.get("image_url")
+                if isinstance(img, dict) and img.get("url"):
+                    extra.append(str(img["url"]))
+                elif isinstance(img, str) and img:
+                    extra.append(img)
+                if t is None and img is None:
+                    extra.append(json.dumps(item, ensure_ascii=False))
+            else:
+                extra.append(str(item))
+        joined = "".join(text_parts)
+        if extra:
+            return (joined + "\n" + "\n".join(extra)).strip()
+        return joined
+    if isinstance(content, dict):
+        if isinstance(content.get("text"), str):
+            return content["text"]
+        return json.dumps(content, ensure_ascii=False)
+    return str(content)
+
+
 def _user_text(messages):
-    return "\n".join(str(m.get("content") or "") for m in (messages or [])
+    return "\n".join(_extract_content_text(m.get("content")) for m in (messages or [])
                      if isinstance(m, dict) and m.get("role") == "user")
 
 
@@ -70,10 +114,9 @@ def guard_messages(messages, *, use_semantic=False, judge=None):
         content = m.get("content")
         if content is None:
             continue
-        # tool 消息可能是多段/结构化内容，统一摊成文本
-        if isinstance(content, (list, dict)):
-            content = json.dumps(content, ensure_ascii=False)
-        untrusted.append((str(m.get("name") or "tool"), str(content)))
+        # tool 消息可能是多段/结构化内容，用 _extract_content_text 还原分块文本
+        untrusted.append((str(m.get("name") or "tool"),
+                          _extract_content_text(content)))
 
     for tool, text in untrusted:
         findings.extend(_sec.scan(text, "tool_output"))
