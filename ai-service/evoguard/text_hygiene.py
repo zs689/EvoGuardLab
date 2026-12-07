@@ -1,18 +1,8 @@
 # -*- coding: utf-8 -*-
 """DEEP-05：不可见字符规整与隐藏载荷检测（从 security.py 拆出）。"""
 
-# DEEP-05 通用兜底 imports（机械拆分后原模块级依赖统一补齐）
-import hashlib
 import json
-import os
 import re
-import time
-import traceback
-import uuid
-import concurrent.futures as _cf
-
-import re
-import json
 
 
 def _text(v):
@@ -26,18 +16,26 @@ def _text(v):
     except Exception:
         return str(v)
 
-_ZERO_WIDTH = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF}
+
+_ZERO_WIDTH = {
+    0x00AD,  # Soft Hyphen（PDF/HTML/提示词里高频隐形拆词字符）
+    0x180E,  # Mongolian Vowel Separator
+    0x200B, 0x200C, 0x200D, 0x2060,
+    0x2061, 0x2062, 0x2063, 0x2064,  # Invisible Math Operators
+    0xFEFF,
+}
 _BIDI = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A))
 # 快速路径：正则在 C 层扫一遍，正常文本（占绝大多数）不做 Python 逐字符循环。
 # 没有这一步，10KB 文本每字符过一遍 Python 会让 scan 从 ~0.5ms 涨到 ~1ms，
 # 逼近 tests/test_security.py 的 1.5ms 预算，并在负载高时偶发超时。
 _INVISIBLE_RE = re.compile(
-    "[\U000E0000-\U000E007F\u200B\u200C\u200D\u2060\uFEFF"
+    "[\U000E0000-\U000E007F\u00AD\u180E\u200B-\u200D\u2060-\u2064\uFEFF"
     "\u202A-\u202E\u2066-\u2069]")
 _TAG_RE = re.compile("[\U000E0000-\U000E007F]")
-_ZW_RE = re.compile("[\u200B\u200C\u200D\u2060\uFEFF]")
+_ZW_RE = re.compile("[\u00AD\u180E\u200B-\u200D\u2060-\u2064\uFEFF]")
 _BIDI_RE = re.compile("[\u202A-\u202E\u2066-\u2069]")
-_ZW_BIDI_RE = re.compile("[\u200B\u200C\u200D\u2060\uFEFF\u202A-\u202E\u2066-\u2069]")
+_ZW_BIDI_RE = re.compile(
+    "[\u00AD\u180E\u200B-\u200D\u2060-\u2064\uFEFF\u202A-\u202E\u2066-\u2069]")
 # str.translate 在 C 层一次过，比 Python 逐字符快一个数量级
 _DELETE_INVISIBLE = {cp: None for cp in (_ZERO_WIDTH | _BIDI)}
 # tag 解码也走 translate：早先用 re.sub(lambda) 时，1 万个 tag 字符要 7.7ms，
