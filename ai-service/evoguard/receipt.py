@@ -53,13 +53,19 @@ def sign(payload, *, key=None, boundary=None):
     return body
 
 
-def verify(receipt, *, key=None):
-    """离线验签。返回 {valid, status, reason}。"""
+def verify(receipt, *, key=None, max_age_s=None, now=None):
+    """离线验签。返回 {valid, status, reason}。
+
+    可选 max_age_s：校验回执时效性（防过期回执重放），默认 None 保持向后兼容。
+    """
     if not isinstance(receipt, dict):
         return {"valid": False, "status": "invalid", "reason": "not_a_dict"}
     if receipt.get("unsigned") or not receipt.get("sig"):
         return {"valid": False, "status": "unsigned",
                 "reason": "receipt_was_never_signed"}
+    if receipt.get("sig_alg") != "HMAC-SHA256":
+        return {"valid": False, "status": "invalid",
+                "reason": "unsupported_sig_alg"}
     if key is None:
         key = os.environ.get(KEY_ENV) or None
     if not key:
@@ -73,6 +79,13 @@ def verify(receipt, *, key=None):
     ).decode("ascii").rstrip("=")
     if not hmac.compare_digest(str(sig), want):
         return {"valid": False, "status": "invalid", "reason": "signature_mismatch"}
+    if max_age_s is not None:
+        ts = receipt.get("ts")
+        if not isinstance(ts, (int, float)):
+            return {"valid": False, "status": "invalid", "reason": "missing_ts"}
+        cur = time.time() if now is None else float(now)
+        if cur - float(ts) > float(max_age_s) or float(ts) - cur > 60.0:
+            return {"valid": False, "status": "expired", "reason": "receipt_expired"}
     return {"valid": True, "status": "verified", "reason": "ok"}
 
 

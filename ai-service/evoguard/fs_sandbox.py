@@ -27,7 +27,13 @@ READ_EXT = frozenset({".txt", ".md", ".json", ".csv", ".log", ".yaml",
 # SandboxExecutor 的 realpath 围栏 + 审批约束，扩扩展名不等于放宽边界。
 WRITE_EXT = frozenset({".txt", ".md", ".json", ".csv", ".log", ".py"})
 MAX_BYTES = 1 << 20                      # 单文件 1 MiB
-_BAD_NAME = re.compile(r"[\x00<>:\"|?*]")
+_BAD_NAME = re.compile(r"[\x00-\x1f\x7f<>:\"|?*]")
+# Windows 保留设备名（带扩展名如 CON.py / NUL.txt 同样会命中内核设备，造成挂起或绕过）
+_WIN_RESERVED = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {"com%d" % i for i in range(1, 10)}
+    | {"lpt%d" % i for i in range(1, 10)}
+)
 
 
 
@@ -64,6 +70,11 @@ def _norm_rel(path):
         raise SandboxError("parent_escape_rejected:%s" % path)   # .. 上跳
     if any(_BAD_NAME.search(x) for x in parts):
         raise SandboxError("illegal_char_in_name:%s" % path)
+    for x in parts:
+        # 拒绝 Windows 保留设备名（含带扩展名如 CON.py / NUL.txt）
+        stem = x.split(".", 1)[0].lower()
+        if stem in _WIN_RESERVED:
+            raise SandboxError("reserved_device_name_rejected:%s" % path)
     return "/".join(parts)
 
 
