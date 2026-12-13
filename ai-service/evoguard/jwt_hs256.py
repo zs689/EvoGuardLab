@@ -17,6 +17,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import time
 
 
@@ -51,9 +52,26 @@ def encode(claims, secret, *, now=None, ttl=360):
     return "%s.%s.%s" % (h, p, _b64url(sig))
 
 
+def _as_finite_number(val, name):
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        try:
+            if isinstance(val, bool):
+                raise ValueError("bool")
+            num = float(val)
+        except (TypeError, ValueError):
+            raise JWTError("bad_time_claim:" + name)
+    else:
+        num = float(val)
+    if not math.isfinite(num):
+        raise JWTError("bad_time_claim:" + name)
+    return num
+
+
 def verify(token, secret, *, now=None, issuer=None, audience=None,
            leeway=0):
     """验签并返回 claims；任何不合法都抛 JWTError（fail-closed）。"""
+    if not isinstance(secret, str) or not secret:
+        raise JWTError("empty_secret")
     if not isinstance(token, str) or token.count(".") != 2:
         raise JWTError("not_three_parts")
     h, p, s = token.split(".")
@@ -62,7 +80,9 @@ def verify(token, secret, *, now=None, issuer=None, audience=None,
         claims = json.loads(b64url_decode(p).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
         raise JWTError("bad_json:" + type(exc).__name__)
-    if not isinstance(header, dict) or header.get("alg") != "HS256":
+    if not isinstance(header, dict):
+        raise JWTError("header_not_object")
+    if header.get("alg") != "HS256":
         raise JWTError("algorithm_not_allowed:%s" % header.get("alg"))
     expect = hmac.new(secret.encode("utf-8"), ("%s.%s" % (h, p)).encode("ascii"),
                       hashlib.sha256).digest()
@@ -72,10 +92,10 @@ def verify(token, secret, *, now=None, issuer=None, audience=None,
     if not isinstance(claims, dict):
         raise JWTError("claims_not_object")
     exp = claims.get("exp")
-    if exp is not None and float(exp) + leeway <= now:
+    if exp is not None and _as_finite_number(exp, "exp") + leeway <= now:
         raise JWTError("token_expired")
     nbf = claims.get("nbf")
-    if nbf is not None and float(nbf) - leeway > now:
+    if nbf is not None and _as_finite_number(nbf, "nbf") - leeway > now:
         raise JWTError("token_not_yet_valid")
     if issuer is not None and claims.get("iss") != issuer:
         raise JWTError("issuer_mismatch")

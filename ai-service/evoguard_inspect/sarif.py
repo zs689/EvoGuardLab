@@ -32,15 +32,19 @@ def _line(issue):
     return 1
 
 
-def from_issues(issues, *, tool_name="evoguard-inspect", tool_version="1.0.0"):
+REPO_URL = "https://github.com/zs689/EvoGuardLab"
+
+
+def from_issues(issues, *, tool_name="evoguard-inspect", tool_version="0.6.0"):
     """issues -> 完整 SARIF 2.1.0 文档（dict）。"""
-    rules, results = {}, []
+    rules, rule_idx, results = {}, {}, []
     for i, issue in enumerate(issues or []):
         if not isinstance(issue, dict):
             continue
         rid = str(issue.get("rule_id") or issue.get("code")
                   or "EV0000")
         if rid not in rules:
+            rule_idx[rid] = len(rules)
             rules[rid] = {
                 "id": rid,
                 "name": rid.replace("-", "_"),
@@ -49,7 +53,7 @@ def from_issues(issues, *, tool_name="evoguard-inspect", tool_version="1.0.0"):
                 "fullDescription": {
                     "text": str(issue.get("detail") or
                                 issue.get("title") or rid)[:1000]},
-                "helpUri": "https://github.com/workbuddy/EvoGuardLab",
+                "helpUri": REPO_URL,
             }
         if issue.get("false_positive"):
             rules[rid]["properties"] = {
@@ -58,7 +62,7 @@ def from_issues(issues, *, tool_name="evoguard-inspect", tool_version="1.0.0"):
         msg = str(issue.get("detail") or issue.get("title") or rid)
         results.append({
             "ruleId": rid,
-            "ruleIndex": list(rules).index(rid),
+            "ruleIndex": rule_idx[rid],
             "level": LEVEL.get(sev, "note"),
             "message": {"text": msg[:1000]},
             "locations": [{
@@ -82,7 +86,7 @@ def from_issues(issues, *, tool_name="evoguard-inspect", tool_version="1.0.0"):
                 "driver": {
                     "name": tool_name,
                     "version": tool_version,
-                    "informationUri": "https://github.com/workbuddy/EvoGuardLab",
+                    "informationUri": REPO_URL,
                     "rules": list(rules.values()),
                 }
             },
