@@ -18,6 +18,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import time
 import urllib.request
 
@@ -124,13 +125,26 @@ def verify(token, jwks, *, now=None, issuer=None, audience=None,
             break
     if not ok:
         raise JWTError("bad_signature")
+    if not isinstance(claims, dict):
+        raise JWTError("claims_not_object")
     now = time.time() if now is None else now
-    exp = claims.get("exp")
-    if exp is not None and float(exp) + leeway <= now:
-        raise JWTError("token_expired")
-    nbf = claims.get("nbf")
-    if nbf is not None and float(nbf) - leeway > now:
-        raise JWTError("token_not_yet_valid")
+    for cname, cmp_fn, err_code in (
+        ("exp", lambda v: v + leeway <= now, "token_expired"),
+        ("nbf", lambda v: v - leeway > now, "token_not_yet_valid"),
+    ):
+        raw = claims.get(cname)
+        if raw is None:
+            continue
+        if isinstance(raw, bool):
+            raise JWTError("bad_time_claim:" + cname)
+        try:
+            num = float(raw)
+        except (TypeError, ValueError):
+            raise JWTError("bad_time_claim:" + cname)
+        if not math.isfinite(num):
+            raise JWTError("bad_time_claim:" + cname)
+        if cmp_fn(num):
+            raise JWTError(err_code)
     if issuer is not None and claims.get("iss") != issuer:
         raise JWTError("issuer_mismatch")
     if audience is not None:

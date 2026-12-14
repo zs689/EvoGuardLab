@@ -101,7 +101,10 @@ sendall 会让回复错配到对方请求，是最危险的静默失效（限流
             if n < 0:
                 return None
             while len(self._buf) < n + 2:
-                self._buf += self.sock.recv(65536)
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise RedisError("Redis 连接关闭")
+                self._buf += chunk
             out, self._buf = self._buf[:n], self._buf[n + 2:]
             return out.decode("utf-8", "replace")
         if t == b"*":
