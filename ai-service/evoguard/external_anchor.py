@@ -13,10 +13,13 @@
 import hashlib
 import hmac as _hmac
 import json
+import math
 import os
+import threading
 import time
 
 KEY_ENV = "EVOGUARD_ANCHOR_HMAC_KEY"
+_WRITE_LOCK = threading.RLock()
 
 
 def _key():
@@ -41,38 +44,42 @@ class ExternalAnchorSink:
         self.key = key
 
     def append(self, *, seq, tail_hash):
-        rec = {"seq": int(seq), "tail_hash": str(tail_hash or ""),
-               "ts": round(time.time(), 3)}
-        signed = "%s|%s|%s" % (rec["seq"], rec["tail_hash"], rec["ts"])
-        rec["hmac"] = _sign(signed, self.key)
-        self._write(rec)
-        return rec
+        with _WRITE_LOCK:
+            rec = {"seq": int(seq), "tail_hash": str(tail_hash or ""),
+                   "ts": round(time.time(), 3)}
+            signed = "%s|%s|%s" % (rec["seq"], rec["tail_hash"], rec["ts"])
+            rec["hmac"] = _sign(signed, self.key)
+            self._write(rec)
+            return rec
 
     def append_event(self, kind, payload=None):
         """EVO-REBUILD-01-T2：记录一条**库外**只追加事件锚点（如自动回滚）。
 
         与链尾锚点共用同一文件，但带 `kind`，便于异地取证时区分
-        「审计链尾快照」与「自愈事件」。
+        「审计链尾快照」与「自愈事件」。全程持锁防并发 seq 冲突与行交错。
         """
-        rows = _read_all(self.path)
-        seq = int(rows[-1].get("seq") or 0) + 1 if rows else 1
-        rec = {"seq": seq, "kind": str(kind or "event"),
-               "payload": payload if isinstance(payload, dict) else {},
-               "ts": round(time.time(), 3)}
-        signed = "%s|%s|%s|%s" % (
-            rec["seq"], rec["kind"],
-            json.dumps(rec["payload"], ensure_ascii=False, sort_keys=True),
-            rec["ts"])
-        rec["hmac"] = _sign(signed, self.key)
-        self._write(rec)
-        return rec
+        with _WRITE_LOCK:
+            rows = _read_all(self.path)
+            seq = int(rows[-1].get("seq") or 0) + 1 if rows else 1
+            rec = {"seq": seq, "kind": str(kind or "event"),
+                   "payload": payload if isinstance(payload, dict) else {},
+                   "ts": round(time.time(), 3)}
+            signed = "%s|%s|%s|%s" % (
+                rec["seq"], rec["kind"],
+                json.dumps(rec["payload"], ensure_ascii=False, sort_keys=True),
+                rec["ts"])
+            rec["hmac"] = _sign(signed, self.key)
+            self._write(rec)
+            return rec
 
     def _write(self, rec):
-        parent = os.path.dirname(os.path.abspath(self.path))
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(self.path, "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
+        with _WRITE_LOCK:
+            parent = os.path.dirname(os.path.abspath(self.path))
+            if parent and not os.path.isdir(parent):
+                os.makedirs(parent, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
+                f.flush()
 
     def latest(self):
         rows = read_anchor(self.path)
@@ -134,7 +141,7 @@ def verify_anchor(rec, *, path=None, key=None):
     seq, ts = rec.get("seq"), rec.get("ts")
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         return False
-    if not isinstance(ts, (int, float)) or isinstance(ts, bool):
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not math.isfinite(ts):
         return False
     is_event = bool(rec.get("kind"))
     if is_event:
@@ -152,3 +159,44 @@ def verify_anchor(rec, *, path=None, key=None):
     want = _sign(signed, key)
     return bool(rec.get("hmac")) and _hmac.compare_digest(
         str(rec.get("hmac")), want)
+
+
+def verify_anchor_file(path, *, key=None):
+    """整文件校验库外锚点：坏行检测 + 逐条验签 + seq 严格单调递增。"""
+    need = bool(key or _key())
+    if not path or not os.path.isfile(path):
+        return {"ok": False, "total": 0, "verified": 0, "corrupted": 0,
+                "seq_monotonic": False, "hmac_checked": need,
+                "errors": ["file_not_found"]}
+    total = verified = corrupted = 0
+    errors = []
+    last_seq = 0
+    seq_ok = True
+    with open(path, encoding="utf-8") as f:
+        for lineno, raw in enumerate(f, 1):
+            line = raw.strip()
+            if not line:
+                continue
+            total += 1
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                corrupted += 1
+                errors.append("line %d: invalid_json" % lineno)
+                continue
+            if not verify_anchor(rec, key=key):
+                errors.append("line %d: anchor_verify_failed" % lineno)
+                continue
+            seq = rec["seq"]
+            if seq <= last_seq:
+                seq_ok = False
+                errors.append("line %d: non_monotonic_seq(%s<=%s)"
+                              % (lineno, seq, last_seq))
+                continue
+            last_seq = seq
+            verified += 1
+    ok = (total > 0 and corrupted == 0 and seq_ok and verified == total
+          and not errors)
+    return {"ok": ok, "total": total, "verified": verified,
+            "corrupted": corrupted, "seq_monotonic": seq_ok,
+            "hmac_checked": need, "errors": errors}
