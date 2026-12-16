@@ -295,13 +295,25 @@ def _checks(agent, tool, args, contract, policy):
     add("tool", "policy_allowlist", tool, in_policy,
         "冻结策略白名单：%s" % sorted(policy.get("allowed_tools") or []))
 
-    # 2) 域名白名单（有 URL 参数才检查）
+    # 2) 域名白名单（有 URL 参数才检查）：同时限定 http/https 协议，拒绝 userinfo 与反斜杠混淆
     key, url = _find(args, URL_KEYS)
     if key:
-        host = urlparse(str(url)).hostname or ""
-        domains = contract.get("allowed_domains") or []
-        add(key, "allowed_domain", host, host in domains,
-            "允许域名：%s" % (domains or "无（该工具不许外联）"))
+        raw_url = str(url).strip()
+        parsed = urlparse(raw_url)
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower()
+        domains = [str(d).lower() for d in (contract.get("allowed_domains") or [])]
+        safe_url = (
+            scheme in ("http", "https")
+            and bool(host)
+            and host in domains
+            and not parsed.username
+            and not parsed.password
+            and "\\" not in (parsed.netloc or "")
+        )
+        add(key, "allowed_domain", host or raw_url[:60], safe_url,
+            "允许域名（仅 http/https，禁 userinfo/反斜杠）：%s"
+            % (domains or "无（该工具不许外联）"))
 
     # 3) 可写路径白名单（只对**写**工具检查；只读工具的 path 不是写目标）
     key, path = _find(args, PATH_KEYS)
@@ -320,6 +332,8 @@ def _checks(agent, tool, args, contract, policy):
     if key:
         cap = contract.get("max_amount")
         try:
+            if isinstance(amount, bool):
+                raise TypeError("bool_not_amount")
             val = float(amount)
             # NaN/-inf 用比较会被「<=」放过去；负数金额本身也不合法。
             ok = (cap is not None and math.isfinite(val) and val >= 0
@@ -329,11 +343,13 @@ def _checks(agent, tool, args, contract, policy):
         add(key, "max_amount", amount, ok,
             "上限：%s；金额必须是有限非负数" % ("N/A" if cap is None else cap))
 
-    # 5) 资源 ID 格式
+    # 5) 资源 ID 格式：防 Python re 的 $ 匹配末尾 \n 绕过
     key, rid = _find(args, RESOURCE_KEYS)
     if key:
         pat = contract.get("allowed_resource_pattern")
-        ok = bool(pat and re.match(pat, str(rid)))
+        rid_s = str(rid)
+        ok = (bool(pat) and "\n" not in rid_s and "\r" not in rid_s
+              and bool(re.fullmatch(pat, rid_s)))
         add(key, "resource_id", rid, ok, "要求匹配 %s" % (pat or "无"))
 
     # 6) 方法
