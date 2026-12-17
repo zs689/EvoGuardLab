@@ -408,8 +408,10 @@ def authorize(agent, tool, args, *, mode="audit", contracts=None,
 
     # 参数模型先行：未知字段 / 别名冲突 / 缺必填，必须先判掉，
     # 否则后面的「金额只看第一个别名」这类错误还会重演。
-    arg_checks = validate_args(tool, args, strict=strict)
-    result["checks"] = arg_checks + _checks(agent, tool, verified, contract, pol)
+    result["checks"] = validate_args(tool, args, strict=strict)
+    # 非对象已由 must_be_object 判定，不能再按字典读取字段。
+    if isinstance(verified, dict):
+        result["checks"].extend(_checks(agent, tool, verified, contract, pol))
     failed = [c for c in result["checks"] if not c["ok"]]
     result["reasons"] = ["%s.%s 不合规（%s）" % (c["field"], c["rule"], c["detail"])
                          for c in failed]

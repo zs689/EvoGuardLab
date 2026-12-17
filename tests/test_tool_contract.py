@@ -29,6 +29,16 @@ def auth(tool, args, agent="support-agent", mode="enforce", **kw):
 
 
 class TestStructuralAuthorization(unittest.TestCase):
+    def test_non_object_args_return_a_structured_decision(self):
+        for args in (None, [], "order_id", 42, False):
+            for mode, expected in (("enforce", "deny"), ("audit", "report")):
+                with self.subTest(args=args, mode=mode):
+                    result = auth("order.settle", args, agent="order", mode=mode)
+                    self.assertEqual(result["decision"], expected)
+                    self.assertTrue(result["reasons"])
+                    self.assertTrue(any(c["rule"] == "must_be_object" and not c["ok"]
+                                        for c in result["checks"]))
+
     def test_regex_hit_does_not_revoke_a_valid_contract(self):
         """反例 1：文本里有危险字样，正则命中，但结构化检查全过 → allow。"""
         r = auth("order.get_order",
