@@ -51,8 +51,13 @@ def _heading_level(p):
 def read_docx(path):
     # 用 with 管理句柄：批量解析时旧写法会泄漏文件描述符
     with zipfile.ZipFile(path) as z:
-        root = ET.fromstring(z.read("word/document.xml"))
+        parts = [item for item in z.infolist() if item.filename == "word/document.xml"]
+        if len(parts) != 1 or parts[0].file_size > 16 * 1024 * 1024:
+            raise ValueError("Missing, duplicate or oversized DOCX document part")
+        root = ET.fromstring(z.read(parts[0]))
     body = root.find(W + "body")
+    if body is None:
+        raise ValueError("Missing DOCX body")
     blocks = []
 
     for child in body:

@@ -251,6 +251,7 @@ class PostgresStore:
         self.path = dsn                         # 让依赖 store.path 的代码不炸
         self.fast = False
         self.conn_opened = 0
+        self._serialize_writes = False  # PostgreSQL manages concurrent writers.
         self._write_gate_obj = None
         self._conn_lock = threading.Lock()
         self._local = threading.local()

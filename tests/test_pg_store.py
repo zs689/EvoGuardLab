@@ -19,6 +19,13 @@ import pg_store as P                                        # noqa: E402
 
 
 class TestDialect(unittest.TestCase):
+    def test_pg_exposes_write_policy_for_readiness(self):
+        from unittest.mock import patch
+        with patch.object(P, "_load_driver"), patch.object(P.PostgresStore, "init"):
+            store = P.PostgresStore("postgresql://example/db")
+            self.assertFalse(store._serialize_writes)
+            self.assertIsNone(store.write_gate_stats())
+
     def test_question_marks_outside_literals(self):
         self.assertEqual(P.translate("SELECT ? WHERE x=?"),
                          "SELECT %s WHERE x=%s")

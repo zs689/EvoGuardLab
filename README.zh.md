@@ -2,7 +2,7 @@
 
 **deny 之后，工具调用真的停了吗？** 一个可复现的 AI Agent 护栏基准——度量**执行后果**，而不只是检测命中。
 
-[English](README.md) · [架构图](docs/architecture.svg) · [实验](experiments/) ·
+[English](README.md) · [架构图](docs/architecture.svg) · [服务边界与升级](docs/runtime-boundaries.md) · [实验](experiments/) ·
 [接口契约](docs/api-contract-v1.json) · [企业边界](docs/enterprise-readiness.md) ·
 [AgentWatch：监测与防护外部 Agent](docs/agent-watch.md) ·
 [历史实测归档](docs/experiment-history-2026-11.md) ·
@@ -244,7 +244,7 @@ LlamaFirewall 三类融合、**参数级来源血缘 / MCP 钉扎 / 签名回执
 
 ## 文档索引
 
-[progress](docs/progress.md) · [security](docs/security.md) ·
+[progress](docs/archive/progress.md) · [security](docs/security.md) ·
 [approval-protocol](docs/approval-protocol.md) · [tool-contract](docs/tool-contract.md) ·
 [mode-compare](docs/mode-compare-protocol.md) · [split 与标定](docs/external-labeling-protocol.md) ·
 [ci-policy](docs/ci-policy.md) · [conditional-skill](docs/conditional-skill-protocol.md) ·

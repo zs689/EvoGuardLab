@@ -3,7 +3,7 @@
 **Does a deny actually stop the tool call?** A reproducible benchmark for AI-agent guardrails that
 measures the *execution effect*, not just the detection hit.
 
-[中文说明](README.zh.md) · [Architecture](docs/architecture.svg) · [Experiments](experiments/) ·
+[中文说明](README.zh.md) · [Architecture](docs/architecture.svg) · [Deployment changes](docs/runtime-boundaries.md) · [Experiments](experiments/) ·
 [API contract](docs/api-contract-v1.json) · [Enterprise boundaries](docs/enterprise-readiness.md) ·
 [AgentWatch: monitor & guard external agents](docs/agent-watch.md) ·
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · MIT
@@ -220,7 +220,7 @@ three different tasks apart instead of reporting one flattering average.
   (0.442 on the 60-case sheet), with the paired injection scope at **0.688** / 41 cases.
   See `docs/double-annotation-results.md`. These are agreement figures, not accuracy,
   and 140 cases labelled only by annotator 2 are explicitly excluded from kappa.
-- **Not finished.** `docs/neomo-review-fixes.md` lists what a third-party review found and what
+- **Not finished.** `docs/nemo-review-fixes.md` lists what a third-party review found and what
   was fixed, with the remaining gaps named. `docs/semantic-injection-plan.md` is a
   **pre-registered design** whose E1–E4 have now
   been run (2 passed, 2 failed their pre-registered gates); see

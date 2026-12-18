@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
 """EvoGuard REST API 装配入口（模块与路由已拆分）
-
-由 scripts/_split_app2.py 从 app.py 机械拆分；接口零变化。
-修改业务逻辑请改对应文件后重跑拆分脚本。
 """
 import app_core as _app_core
 globals().update({k: v for k, v in vars(_app_core).items()
@@ -187,11 +184,9 @@ class Handler(BaseHTTPRequestHandler):
                                     "body_too_large")
 
         if MODE == "enterprise":
-            # 企业模式的 token 白名单 = IDENTITY_MAP 的键。
-            # 不能先过 CONTROLS.authorize：那层只认单一的
-            # AGENTLAB_API_TOKEN，会让映射表里其余身份全部 401。
-            presented = (self.headers.get("Authorization") or "").partition(" ")[2].strip()
-            ident = lookup_identity(presented)
+            # 由配置选择 JWT 或静态映射，始终忽略客户端自报身份。
+            scheme, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            ident = lookup_identity(token.strip()) if scheme.lower() == "bearer" else None
             if not isinstance(ident, dict) or not ident.get("tenant"):
                 return self._reject(401, rid, method, path, "anonymous",
                                     "identity_not_bound")
@@ -305,10 +300,13 @@ def validate_enterprise_config():
     这种最危险的状态根本起不来。返回人类可读的缺失项列表；空列表才放行。
     """
     errors = []
-    if not CONTROLS.config.auth_enabled:
+    if not BACKENDS["auth_mode"] and not CONTROLS.config.auth_enabled:
         errors.append("AGENTLAB_API_TOKEN 未设置（显式开关：企业模式不允许"
                       "无鉴权启动；实际 token 白名单是 IDENTITY_MAP 的键）")
-    if not IDENTITY_MAP:
+    if BACKENDS["auth_mode"]:
+        if not BACKENDS["auth"]:
+            errors.append("JWT verifier unavailable, check enterprise dependencies and settings")
+    elif not IDENTITY_MAP:
         errors.append("AGENTLAB_IDENTITY_MAP 未设置或不是合法 JSON "
                       "（token→tenant/actor/roles 绑定）")
     else:
@@ -344,12 +342,14 @@ def main():
     errors = CONTROLS.validate_config()
     if MODE == "enterprise":
         errors = errors + validate_enterprise_config()
+    elif BACKENDS["auth_mode"]:
+        errors.append("EVOGUARD_AUTH_MODE requires enterprise mode")
     if errors:
         for e in errors:
             print("配置错误：" + e, file=sys.stderr, flush=True)
         raise SystemExit("启动中止（fail-closed）：服务控制配置不合法")
     warning = CONTROLS.describe().get("warning")
-    if warning:
+    if warning and not BACKENDS["auth_mode"]:
         print("[warn] " + warning, file=sys.stderr, flush=True)
     # 红队 P1-2：默认 audit 只检测不拦截，必须在启动时明说，绝不静默。
     if not _app_core._OUTPUT_GATE_ENFORCES:

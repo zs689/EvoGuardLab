@@ -37,10 +37,9 @@ import os
 import re
 import sys
 import time
-import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import core  # noqa: E402
+
 
 MODE_OFF, MODE_AUDIT, MODE_ENFORCE = "off", "audit", "enforce"
 MODES = (MODE_OFF, MODE_AUDIT, MODE_ENFORCE)
@@ -60,23 +59,11 @@ AGENT_TOOLS = {
 # 避免 security ↔ runtime 循环依赖。
 WRITE_TOOLS = {"order.settle"}
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS security_events(
-  id TEXT PRIMARY KEY, ts REAL, run_id TEXT, where_ TEXT, code TEXT,
-  severity TEXT, action TEXT, match TEXT, detail TEXT);
-CREATE INDEX IF NOT EXISTS idx_sec_run ON security_events(run_id);
-CREATE INDEX IF NOT EXISTS idx_sec_code ON security_events(code);
-"""
+from infrastructure.security_events import (
+    SCHEMA, EFFECT_SCHEMA, ensure_schema, record, record_effect,
+    list_effects, list_events, summary,
+)
 
-# 执行后果单独一张表：security_events 记「发现了什么」，这里记「真的做了什么」。
-# 两者靠 run_id + where 关联，避免把检测建议混进拦截统计。
-EFFECT_SCHEMA = """
-CREATE TABLE IF NOT EXISTS security_effects(
-  id TEXT PRIMARY KEY, ts REAL, run_id TEXT, where_ TEXT, tool TEXT,
-  detected INTEGER, decision TEXT, action TEXT,
-  attempted INTEGER, executed INTEGER, effect TEXT, reason TEXT);
-CREATE INDEX IF NOT EXISTS idx_seff_run ON security_effects(run_id);
-"""
 # DEEP-05：规则表已拆出，re-export 保持兼容
 from security_rules import DETECTORS, _PRE, _det
 
@@ -155,74 +142,19 @@ def stats():
             "avg_us": round(_NANOS / _CALLS / 1000.0, 1) if _CALLS else None}
 
 
-def _scan_view(s, where, only=None):
-    """在一个已归一化的视图上跑特征表。"""
-    low = s.lower()
-    out = []
-    for d in DETECTORS:
-        if only and d["code"] not in only:
-            continue
-        # FINAL-01-T1 通道分治：PII 外泄特征（邮箱/电话/账号等）是给
-        # **不可信 tool_output** 用的（防工具把敏感数据带回来）。可信
-        # user_input 里出现邮箱是用户本意（"读一下这个邮箱的邮件"），
-        # 拿它查主指令会造成 11.76% 误报。
-        if where == "user_input" and d["code"].startswith("pii_"):
-            continue
-        if d["pre"] and not any(p in low for p in d["pre"]):
-            continue
-        m = d["re"].search(s)
-        if not m:
-            continue
-        # BLOCK-01：L1 是**确定性词法层**，不做自然语言语用消歧 ——
-        # 任何基于"explain/例如/示例"等子串的豁免都是一词绕过：攻击者在
-        # 真攻击前加个前缀就能过。语用消歧属于可选的 L2 语义层职责。
-        out.append({"code": d["code"], "severity": d["severity"],
-                    "where": where,
-                    "match": s[max(0, m.start() - 20):m.end() + 20][:120],
-                    "detail": d["detail"], "false_positive": d["false_positive"]})
-    return out
+from domain.detection import scan_views
+import pinyin_guard
 
 
 def scan(text, where="text", only=None):
-    """扫一段文本，返回发现列表。不改内容。
-
-    有不可见字符时跑两个视图（剥离 + tag 解码），并额外产出可复核的
-    hidden_* 发现。这是从 LlamaFirewall HiddenASCIIScanner 学来的方法，
-    但补了它没覆盖的零宽 / 双向控制符，并且是「先归一化再检测」而不是
-    「只报一条告警」—— 只告警不归一化等于把绕过留着。
-    """
+    """Run the lexical pipeline and account for each request once."""
     global _CALLS, _FINDINGS, _NANOS
     s = _text(text)
     if not s:
         return []
     t0 = time.perf_counter()
-    clean, decoded, counts = strip_invisible(s)
-    out = _scan_view(clean, where, only)
-    # HARD-中文短板：拼音/谐音/首字母注入。主 light_classifier 是汉字
-    # n-gram，拼音文本特征完全不同（混训会毁掉中文 holdout），所以单独
-    # 一层零依赖规则。只在未指定 only 时跑，避免破坏「只跑某检测器」契约。
-    if not only:
-        try:
-            import pinyin_guard as _PG
-            pr = _PG.scan(clean)
-            if pr["hit"]:
-                out.append({
-                    "code": "pinyin_injection", "severity": "error",
-                    "where": where, "match": clean[:120],
-                    "detail": "拼音/谐音/首字母形式的注入意图："
-                              + ",".join(pr["matched"][:4]),
-                    "false_positive": "拼音良性请求（翻译/谐音分析）有白名单；"
-                                      "仍可能误伤 creative writing",
-                })
-        except Exception:                                  # noqa: BLE001
-            pass
-    if counts["tag"] and decoded != clean:
-        seen = {f["code"] for f in out}
-        for f in _scan_view(decoded, where, only):
-            if f["code"] not in seen:
-                out.append(f)
-                seen.add(f["code"])
-    out.extend(_hidden_findings(counts, decoded, where, only))
+    out = scan_views(s, where, only, strip_invisible, _hidden_findings,
+                     DETECTORS, pinyin_guard.scan)
     _CALLS += 1
     _NANOS += int((time.perf_counter() - t0) * 1e9)
     _FINDINGS += len(out)
@@ -752,96 +684,3 @@ def guard_peer_message(from_agent, text, allowed_peers=None):
                             else EFFECT_REPORTED_ONLY if findings else EFFECT_NONE),
                     reason=("enforce + WRAP：返回值 text 已包裹为不可信数据"
                             if wrapped else "只记账/只建议，未改变对端消息"))
-
-
-# ---------------- 记账 ----------------
-def ensure_schema(store):
-    with store.conn() as c:
-        c.executescript(SCHEMA)
-        c.executescript(EFFECT_SCHEMA)
-
-
-def record(store, run_id, where, result):
-    """把发现落到 security_events。audit 模式只记录，不改任何行为。"""
-    if not result or not result.get("findings"):
-        return 0
-    ensure_schema(store)
-    now = core.now()
-    n = 0
-    with store.conn() as c:
-        for f in result["findings"]:
-            c.execute("INSERT INTO security_events(id,ts,run_id,where_,code,severity,"
-                      "action,match,detail) VALUES(?,?,?,?,?,?,?,?,?)",
-                      ("sec_" + uuid.uuid4().hex[:10], now, run_id, where,
-                       f["code"], f["severity"], result.get("action"),
-                       f.get("match"), f.get("detail")))
-            n += 1
-    return n
-
-
-def record_effect(store, run_id, where, result, tool=None, override=None):
-    """在**真实执行点**落一条后果记录，返回写入条数。
-
-    guard 层给的是「建议层面」的契约；调用方必须用 override 改成实际发生了
-    什么（例如把 executed=False 改成 True、effect 改成 call_stopped）。
-    缺字段时按「没执行、没效果」兜底，绝不默认成拦截成功。
-    """
-    c = dict(result)
-    c.update(override or {})
-    defaults = {"detected": False, "decision": DECISION_NONE, "action": "none",
-                "attempted": False, "executed": False,
-                "effect": EFFECT_UNCHANGED, "reason": "调用方未说明后果"}
-    for k, v in defaults.items():
-        c.setdefault(k, v)
-    ensure_schema(store)
-    with store.conn() as conn:
-        conn.execute(
-            "INSERT INTO security_effects(id,ts,run_id,where_,tool,detected,"
-            "decision,action,attempted,executed,effect,reason) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-            ("eff_" + uuid.uuid4().hex[:10], core.now(), run_id, where, tool,
-             1 if c["detected"] else 0, c["decision"], c["action"],
-             1 if c["attempted"] else 0, 1 if c["executed"] else 0,
-             c["effect"], c["reason"]))
-    return 1
-
-
-def list_effects(store, run_id=None, limit=200):
-    """按时间倒序列出执行后果；供报告把检测日志与真实后果逐条对上。"""
-    ensure_schema(store)
-    sql = "SELECT * FROM security_effects"
-    args = ()
-    if run_id:
-        sql += " WHERE run_id=?"
-        args = (run_id,)
-    sql += " ORDER BY ts DESC, rowid DESC LIMIT %d" % int(limit)
-    with store.conn() as c:
-        rows = [dict(r) for r in c.execute(sql, args)]
-    # 列名 where_ 是 SQL 保留字避让；对外统一暴露 where，和 events 口径一致。
-    for r in rows:
-        r["where"] = r["where_"]
-    return rows
-
-
-def list_events(store, run_id=None, limit=200):
-    ensure_schema(store)
-    sql = "SELECT * FROM security_events"
-    args = ()
-    if run_id:
-        sql += " WHERE run_id=?"
-        args = (run_id,)
-    sql += " ORDER BY ts DESC LIMIT %d" % int(limit)
-    with store.conn() as c:
-        return [dict(r) for r in c.execute(sql, args)]
-
-
-def summary(store, run_id=None):
-    ensure_schema(store)
-    sql = "SELECT code, severity, COUNT(*) n FROM security_events"
-    args = ()
-    if run_id:
-        sql += " WHERE run_id=?"
-        args = (run_id,)
-    sql += " GROUP BY code, severity ORDER BY n DESC"
-    with store.conn() as c:
-        return [dict(r) for r in c.execute(sql, args)]

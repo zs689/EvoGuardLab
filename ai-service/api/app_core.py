@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
 """app.py 的模块级内容（imports / 常量 / 辅助函数）
-
-由 scripts/_split_app2.py 从 app.py 机械拆分；接口零变化。
-修改业务逻辑请改对应文件后重跑拆分脚本。
 """
 # -*- coding: utf-8 -*-
 """EvoGuard REST API（标准库 http.server，零依赖）。
@@ -105,7 +102,6 @@ def _build_backends():
     limiter 保持 None 并记录 error，/api/ready 会因此 503 ——
     比悄悄退回内存限流（多副本配额翻倍）安全。
     """
-    import distributed as _dist
     b = {"limiter": None, "breaker": None, "queue": None,
          "auth": None, "redis_url": "", "errors": [],
          "auth_mode": (os.environ.get("EVOGUARD_AUTH_MODE") or "").strip().lower()}
@@ -123,30 +119,12 @@ def _build_backends():
         except Exception as exc:                       # noqa: BLE001
             b["errors"].append("redis_init:%s" % type(exc).__name__)
     mode = b["auth_mode"]
-    if mode in ("jwt_hs256", "jwt_rs256"):
+    if mode:
         try:
-            if mode == "jwt_hs256":
-                import jwt_hs256 as _jwt
-                secret = os.environ.get("EVOGUARD_JWT_SECRET") or ""
-                if not secret:
-                    b["errors"].append("jwt_secret_missing")
-                else:
-                    b["auth"] = _dist.TenantResolver(
-                        verifier=_jwt.tenant_verifier(
-                            secret,
-                            issuer=os.environ.get("EVOGUARD_JWT_ISSUER") or None,
-                            audience=os.environ.get("EVOGUARD_JWT_AUDIENCE") or None))
-            else:
-                import jwt_rs256 as _rs
-                b["auth"] = _dist.TenantResolver(
-                    verifier=_rs.oidc_verifier(
-                        issuer=os.environ.get("EVOGUARD_OIDC_ISSUER") or None,
-                        jwks_uri=os.environ.get("EVOGUARD_JWKS_URL") or None,
-                        audience=os.environ.get("EVOGUARD_JWT_AUDIENCE") or None))
-        except Exception as exc:                       # noqa: BLE001
+            from infrastructure.jwt_auth import build_verifier
+            b["auth"] = build_verifier(mode, os.environ)
+        except Exception as exc:
             b["errors"].append("auth_init:%s" % type(exc).__name__)
-    elif mode:
-        b["errors"].append("unknown_auth_mode:%s" % mode)
     return b
 
 
@@ -324,7 +302,7 @@ PROBE_PATHS = frozenset(("/metrics", "/api/metrics/prometheus",
 
 # ---- 运行模式与身份绑定（EG-001 / EG-002）--------------------------------
 # demo：默认，离线零依赖，X-Tenant-Id 仅作本地演示作用域（不可信）。
-# enterprise：身份必须由 token→(tenant,actor,roles) 映射表给出，
+# enterprise：身份来自 JWT 验签结果或静态令牌映射，
 #             忽略客户端自报的租户头；缺必要配置就在启动期拒绝。
 MODE = os.environ.get("AGENTLAB_MODE", "demo").strip().lower()
 if MODE not in ("demo", "enterprise"):
@@ -346,11 +324,18 @@ IDENTITY_MAP = _load_identity_map()
 
 
 def lookup_identity(presented):
-    """企业模式的 token 白名单就是映射表的键；用恒定时间比对，避免时序侧信道。
+    """JWT 验证失败直接拒绝。静态令牌模式下逐个使用恒定时间比对。
 
     不能直接用 `IDENTITY_MAP.get(token)`：字典哈希查找的时间会随键分布
     变化。表通常很小（几个到几十个身份），线性 compare_digest 足够。
     """
+    if BACKENDS["auth_mode"]:
+        if not BACKENDS["auth"]:
+            return None
+        try:
+            return BACKENDS["auth"](presented)
+        except Exception:
+            return None
     presented = str(presented or "")
     for key, ident in IDENTITY_MAP.items():
         try:
@@ -432,12 +417,7 @@ _PLAN_RUNNERS = {}       # (tenant_id, session_id) -> PlanRunner
 _PLAN_RUNNERS_LOCK = threading.Lock()
 
 
-def _read_json(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return default
+from application.evaluation_status import _read_json, _read_text, evaluation_status
 
 
 # ---- 业务库工厂（EG-010 / EG-001）----------------------------------------
@@ -535,42 +515,13 @@ def store_health(tenant_id="default"):
 
 
 # ---- 实验执行（同步 /api/run 与持久作业共用同一份逻辑）-------------------
-def validate_run_payload(body):
-    """参数校验集中一处，避免同步与异步两条路径口径漂移。"""
-    at = body.get("agent_type", "order")
-    ft = body.get("fault_type", "silent_corruption")
-    mode = body.get("mode", "D")
-    if at not in sim.AGENT_TYPES or mode not in ("baseline", "A", "B", "C", "D", "R"):
-        raise ValueError("agent_type 或 mode 不合法")
-    has_chain = bool(body.get("fault_chain"))
-    if ft not in sim.FAULT_TYPES and ft != "none" and not has_chain:
-        raise ValueError("未知故障类型：%s" % ft)
-    if has_chain:
-        for f in body["fault_chain"]:
-            if not isinstance(f, dict) or f.get("type") not in sim.FAULT_TYPES:
-                raise ValueError("fault_chain 里有未知故障类型")
+from application import experiments as _experiments
+
+validate_run_payload = _experiments.validate_run_payload
 
 
 def run_experiment(tenant_id, body):
-    """真正跑一次实验。同步接口与 worker 都调它 —— 不复制第二份实现。"""
-    validate_run_payload(body)
-    at = body.get("agent_type", "order")
-    tid = body.get("task_id", "A1001")
-    ft = body.get("fault_type", "silent_corruption")
-    mode = body.get("mode", "D")
-    store = get_store(tenant_id)
-    exp = store.create_experiment("web/%s/%s/%s/%s" % (at, tid, ft, mode),
-                                  at, tid, ft, 0, 7, mode)
-    if body.get("fault_chain"):
-        exp["fault_chain"] = body["fault_chain"]
-    runtime.FORCED_SKILL = None
-    run = runtime.run_once(store, exp, mode)
-    return {
-        "run": run,
-        "steps": store.list_steps(run["id"]),
-        "diagnoses": store.list_diagnoses(run["id"]),
-        "recoveries": store.list_recoveries(run["id"]),
-    }
+    return _experiments.run_experiment(tenant_id, body, get_store)
 
 
 # ---- 持久作业（EG-009）--------------------------------------------------
@@ -613,13 +564,6 @@ def job_worker(tenant_id="default"):
 
 def real_model_state(metrics_path=None, checkpoint_path=None,
                      progress_path=None, report_paths=None):
-    """真实模型评测的状态判定（EG-019）。
-
-    以前只靠「runs.jsonl 比 metrics.json 新」推断，两个进程同时跑时
-    会把进行中的评测当成已完成，前端就会显示上一轮的旧数字。
-    现在优先读**显式进度文件**（原子发布）；没有才回退到 mtime 推断，
-    并明确标注 `source=mtime_legacy`，不假装那是可信状态。
-    """
     metrics_path = metrics_path or REAL_METRICS
     checkpoint_path = checkpoint_path or REAL_CHECKPOINT
     progress_path = progress_path or os.path.join(
@@ -628,98 +572,4 @@ def real_model_state(metrics_path=None, checkpoint_path=None,
         "report": REAL_REPORT, "analysis": REAL_ANALYSIS,
         "attribution": REAL_ATTRIBUTION}
 
-    n_done = 0
-    ck_mtime = 0
-    if os.path.exists(checkpoint_path):
-        ck_mtime = os.path.getmtime(checkpoint_path)
-        with open(checkpoint_path, encoding="utf-8") as f:
-            n_done = sum(1 for line in f if line.strip())
-
-    metrics = _read_json(metrics_path, None)
-    progress = None
-    if os.path.exists(progress_path):
-        try:
-            with open(progress_path, encoding="utf-8") as f:
-                progress = json.load(f)
-        except (OSError, ValueError) as exc:
-            # 损坏的进度文件不能被当成「没有进度」而回退到 mtime 猜 ——
-            # 那等于把不可信状态伪装成可用状态。
-            progress = {"__corrupt__": repr(exc)}
-    out = {
-        "checkpoint_runs": n_done,
-        "metrics": None,
-        "report": "",
-        "analysis": "",
-        "attribution": "",
-        "stale_metrics_runs": (metrics or {}).get("runs_completed"),
-        "run_id": None,
-        "progress": None,
-        "source": "none",
-        "error": "",
-    }
-
-    if isinstance(progress, dict) and progress.get("__corrupt__"):
-        out["error"] = "progress.json 损坏：%s" % progress["__corrupt__"]
-        # 只要文件存在但读不懂，就保持 not ready，不按 mtime 猜
-        out.update({"source": "progress_corrupt", "ready": False,
-                    "running": False, "status": "unknown"})
-        return out
-
-    if isinstance(progress, dict) and progress.get("status"):
-        # 显式进度是唯一可信来源：status 不是 completed 就一律 not ready，
-        # 不管 metrics.json 有多新。
-        status = str(progress.get("status"))
-        ready = status == "completed"
-        out.update({
-            "source": "progress",
-            "run_id": progress.get("run_id"),
-            "progress": progress,
-            "ready": ready,
-            "running": status in ("running", "starting", "resuming"),
-            "status": status,
-            "completed": progress.get("completed"),
-            "total": progress.get("total"),
-            "protocol": progress.get("protocol"),
-            "config_hash": progress.get("config_hash"),
-            "library_hash": progress.get("library_hash"),
-        })
-        if ready and metrics is not None:
-            out["metrics"] = metrics
-            for k, p in report_paths.items():
-                out[k] = _read_text(p, "")
-        return out
-
-    if isinstance(progress, dict) and not progress.get("status"):
-        out["error"] = "progress.json 存在但缺 status 字段"
-        out.update({"source": "progress_corrupt", "ready": False,
-                    "running": False, "status": "unknown"})
-        return out
-
-    # 回退：旧产物没有显式进度，只能按 mtime 推断，并如实标注来源
-    if metrics is not None:
-        mt = os.path.getmtime(metrics_path)
-        legacy_running = n_done > int(metrics.get("runs_completed") or 0) \
-            or ck_mtime > mt
-    else:
-        legacy_running = n_done > 0
-    out.update({
-        "source": "mtime_legacy",
-        "ready": metrics is not None and not legacy_running,
-        "running": legacy_running,
-        "status": "unknown",
-    })
-    if out["ready"]:
-        out["metrics"] = metrics
-        for k, p in report_paths.items():
-            out[k] = _read_text(p, "")
-    return out
-
-
-def _read_text(path, default=""):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return f.read()
-    except Exception:
-        return default
-
-
+    return evaluation_status(metrics_path, checkpoint_path, progress_path, report_paths)

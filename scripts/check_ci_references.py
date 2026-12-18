@@ -60,9 +60,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="")
     a = ap.parse_args()
-    with io.open(WORKFLOW, encoding="utf-8") as f:
-        text = f.read()
-    blocks = run_blocks(text)
+    workflows = [WORKFLOW, os.path.join(os.path.dirname(WORKFLOW), "integration.yml")]
+    blocks = []
+    for path in workflows:
+        with io.open(path, encoding="utf-8") as f:
+            blocks.extend(run_blocks(f.read()))
     problems, checked = [], []
 
     for block in blocks:
@@ -105,7 +107,7 @@ def main():
 
     report = {
         "version": 1,
-        "workflow": ".github/workflows/test.yml",
+        "workflows": [os.path.relpath(path, ROOT).replace(os.sep, "/") for path in workflows],
         "method": "静态解析 run: 块，不执行 workflow，不替代真实 CI",
         "run_blocks": len(blocks),
         "scripts_referenced": sorted(referenced),

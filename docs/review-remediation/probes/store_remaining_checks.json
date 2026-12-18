@@ -11,7 +11,7 @@
         "integrity": "ok",
         "kill_rc": 0,
         "kill_stderr": "",
-        "kill_stdout": "�ɹ�: ����ֹ PID 18380 (���� PID 7840 �ӽ���)�Ľ��̡�",
+        "kill_stdout": "SUCCESS: The process with PID 13332 (child process of PID 21548) has been terminated.",
         "mode": "pool",
         "rows": 120
       },
@@ -24,7 +24,7 @@
         "integrity": "ok",
         "kill_rc": 0,
         "kill_stderr": "",
-        "kill_stdout": "�ɹ�: ����ֹ PID 25748 (���� PID 7840 �ӽ���)�Ľ��̡�",
+        "kill_stdout": "SUCCESS: The process with PID 26100 (child process of PID 21548) has been terminated.",
         "mode": "pool_wal",
         "rows": 120
       },
@@ -32,7 +32,7 @@
       "pass": true
     },
     {
-      "detail": "20s / 8 线程共 5491 次写：created 8→8，堆 0.155→0.160 MiB（增长 +0.005），错误 0",
+      "detail": "60s / 8 线程共 6955 次写：created 8→8，堆 0.127→0.138 MiB（增长 +0.011），错误 0",
       "evidence": {
         "errors": [],
         "final_pool": {
@@ -42,17 +42,17 @@
           "idle": 8,
           "size": 8
         },
-        "heap_first_mb": 0.155,
-        "heap_growth_mb": 0.005,
-        "heap_last_mb": 0.16,
-        "heap_peak_mb": 0.183,
+        "heap_first_mb": 0.127,
+        "heap_growth_mb": 0.011,
+        "heap_last_mb": 0.138,
+        "heap_peak_mb": 0.184,
         "heap_stable": true,
         "observer_excluded": true,
         "observer_note": "采样点写 JSONL 不驻留内存；tracemalloc 停止后才读回",
         "samples": [
           {
-            "db_bytes": 253952,
-            "heap_mb": 0.155,
+            "db_bytes": 250392,
+            "heap_mb": 0.127,
             "pool": {
               "closed": false,
               "created": 8,
@@ -60,12 +60,12 @@
               "idle": 0,
               "size": 8
             },
-            "rows": 1436,
+            "rows": 1260,
             "t_s": 5.0
           },
           {
-            "db_bytes": 397992,
-            "heap_mb": 0.106,
+            "db_bytes": 348304,
+            "heap_mb": 0.166,
             "pool": {
               "closed": false,
               "created": 8,
@@ -73,12 +73,12 @@
               "idle": 0,
               "size": 8
             },
-            "rows": 2752,
+            "rows": 2394,
             "t_s": 10.0
           },
           {
-            "db_bytes": 529209,
-            "heap_mb": 0.074,
+            "db_bytes": 426809,
+            "heap_mb": 0.162,
             "pool": {
               "closed": false,
               "created": 8,
@@ -86,12 +86,12 @@
               "idle": 0,
               "size": 8
             },
-            "rows": 4169,
+            "rows": 3076,
             "t_s": 15.0
           },
           {
-            "db_bytes": 648138,
-            "heap_mb": 0.16,
+            "db_bytes": 463818,
+            "heap_mb": 0.1,
             "pool": {
               "closed": false,
               "created": 8,
@@ -99,13 +99,117 @@
               "idle": 0,
               "size": 8
             },
-            "rows": 5483,
+            "rows": 3507,
             "t_s": 20.0
+          },
+          {
+            "db_bytes": 500825,
+            "heap_mb": 0.174,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 3946,
+            "t_s": 25.0
+          },
+          {
+            "db_bytes": 537822,
+            "heap_mb": 0.114,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 4393,
+            "t_s": 30.0
+          },
+          {
+            "db_bytes": 583035,
+            "heap_mb": 0.101,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 4819,
+            "t_s": 35.0
+          },
+          {
+            "db_bytes": 628236,
+            "heap_mb": 0.122,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 5247,
+            "t_s": 40.0
+          },
+          {
+            "db_bytes": 665245,
+            "heap_mb": 0.056,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 5659,
+            "t_s": 45.0
+          },
+          {
+            "db_bytes": 706350,
+            "heap_mb": 0.129,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 6091,
+            "t_s": 50.0
+          },
+          {
+            "db_bytes": 751575,
+            "heap_mb": 0.066,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 6522,
+            "t_s": 55.0
+          },
+          {
+            "db_bytes": 767544,
+            "heap_mb": 0.138,
+            "pool": {
+              "closed": false,
+              "created": 8,
+              "discarded": 0,
+              "idle": 0,
+              "size": 8
+            },
+            "rows": 6947,
+            "t_s": 60.0
           }
         ],
-        "seconds": 20,
+        "seconds": 60,
         "workers": 8,
-        "writes": 5491
+        "writes": 6955
       },
       "id": "soak",
       "pass": true
@@ -143,7 +247,7 @@
       "pass": true
     }
   ],
-  "generated_at": "2026-11-24T19:21:34",
+  "generated_at": "2026-12-18T21:38:54",
   "passed": true,
   "summary": {
     "fail": 0,

@@ -24,5 +24,8 @@
     "wheel_smoke.py"
   ],
   "version": 1,
-  "workflow": ".github/workflows/test.yml"
+  "workflows": [
+    ".github/workflows/test.yml",
+    ".github/workflows/integration.yml"
+  ]
 }

@@ -1269,7 +1269,7 @@ Windows 写法在 POSIX 上会被当成普通文件名；盘符路径 `C:/evil.p
   官方榜单全量（需官方模型 API）。
 
 > 以上是 **2026-11-10 当时的状态快照**，数字与「仍未做」清单都按当时记录，不回改。
-> 当前值见本文末尾（814 项）与 `docs/neomo-review-fixes.md`、`docs/capability-matrix.md`。
+> 当前值见本文末尾（814 项）与 `docs/nemo-review-fixes.md`、`docs/capability-matrix.md`。
 
 ## 2026-11-10 融合 LlamaFirewall（读源码 → 改代码 → 验证）
 
@@ -1499,7 +1499,7 @@ E2′/E3′ 的重新预注册要求）；`report.md` 增加「外部方法复�
 - 两份 B 的原始导出在用户 Downloads、含正文关联编号，**不入库**。
 
 **文档同步**：新建 `docs/double-annotation-results.md`；能力表 §7 从 ⚠️ 部分
-改 ✅ 已完成；README 中英、neomo-review-fixes（表格 + 第九节）、
+改 ✅ 已完成；README 中英、nemo-review-fixes（表格 + 第九节）、
 plain-intro md/html、attack-datasets 新增节、final-round 历史快照只加括注。
 `docs/resume-bullets.md`（被 .gitignore 排除的本地求职材料）也更新了：
 现在**可以写**「真人双标注 / 标注者间 kappa」，但必须写清 60 条交集与

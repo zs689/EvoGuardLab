@@ -27,6 +27,7 @@ dependencies = []
 # 静默 skip（不计 pass），CI 就会少查一项而无人在意——而这一项抓过 3 处
 # 「只在冷路径触发」的未定义名（含流式请求带攻击输入返回 500）。
 dev = ["pyflakes>=3.0"]
+enterprise = ["PyJWT[crypto]>=2.10.1,<3", "pg8000>=1.30,<2"]
 
 [project.scripts]
 evoguard = "evoguard_cli:main"
@@ -47,7 +48,7 @@ Issues = "https://github.com/zs689/EvoGuardLab/issues"
 # Inspector、前端、配置与演示脚本全都不在 wheel 里，装完只剩一个
 # 跑不起来的 CLI。这里显式列出**实际承诺分发**的模块与只读资产。
 py-modules = ["evoguard_cli"]
-packages = ["evoguard", "evoguard.enterprise", "evoguard_inspect",
+packages = ["evoguard", "evoguard.domain", "evoguard.application", "evoguard.infrastructure", "evoguard.enterprise", "evoguard_inspect",
             "evoguard_inspect.loaders", "evoguard_inspect.rules",
             "evoguard_inspect.static", "evoguard.evidence_gate"]
 package-dir = { "" = ".", "evoguard" = "ai-service/evoguard", "evoguard_inspect" = "ai-service/evoguard_inspect" }
@@ -57,6 +58,7 @@ include-package-data = false
 # CLI 与 app.py 通过 AGENTLAB_ASSET_ROOT / AGENTLAB_ROOT 找到它们。
 # 可变数据（业务库、实验输出）一律不进 wheel，写到用户指定目录或当前目录。
 [tool.setuptools.data-files]
+"share/evoguardlab/models" = ["models/light_classifier_weights.json"]
 "share/evoguardlab/scripts" = ["scripts/defense_demo.py"]
 "share/evoguardlab/api" = ["ai-service/api/app.py",
                            "ai-service/api/app_core.py",

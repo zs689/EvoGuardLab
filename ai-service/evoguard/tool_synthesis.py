@@ -63,6 +63,13 @@ class ToolSynthesisError(ValueError):
     """合成被拒（AST 越界 / 测试不过 / 命名非法）。"""
 
 
+def _require_local_demo():
+    # 本地演示允许执行用户提供的 Python。服务部署禁用整个执行入口。
+    for key in ("EVOGUARD_MODE", "AGENTLAB_MODE"):
+        if os.environ.get(key, "demo").strip().lower() != "demo":
+            raise ToolSynthesisError("dynamic Python tools require offline demo mode")
+
+
 def _banned_import(name):
     return str(name or "").split(".")[0] not in ALLOWED_MODULES
 
@@ -184,6 +191,7 @@ def _safe_import(name, *args, **kwargs):
 
 def _run_tests_child(source, func_name, tests):
     """子进程 worker：受限 builtins 下 exec 源码 + 逐条 AST 校验过的 call。"""
+    _require_local_demo()
     builtins = dict(SAFE_BUILTINS)
     builtins["__import__"] = _safe_import
     ns = {"__builtins__": builtins, "__name__": "synth_tool"}
@@ -224,7 +232,7 @@ def _run_tests_child(source, func_name, tests):
 #: 绝不在运行期写包目录。
 _CHILD_BOOTSTRAP = (
     "import sys;sys.path.insert(0,HACK_HERE);"
-    "import _synth_child;_synth_child.main()"
+    "from infrastructure import _synth_child;_synth_child.main()"
 )
 
 
@@ -275,6 +283,7 @@ def run_tests(source, func_name, tests, timeout_s=5, max_mem_mb=256):
     并拖垮主服务。这里改用 subprocess + stdin/stdout JSON，超时
     proc.kill() 彻底回收，主进程零线程泄漏、零 OOM 风险。
     """
+    _require_local_demo()
     import json as _json
     import subprocess as _sp
     import sys as _sys
@@ -337,6 +346,7 @@ def synthesize_tool(name, source, tests, *, registry=None, func_name=None,
 
     拒绝时不注册任何东西（失败即无副作用）。
     """
+    _require_local_demo()
     name = str(name or "").strip()
     if not name or not name.replace(".", "").replace("_", "").isalnum():
         raise ToolSynthesisError("工具名非法：%r" % name)
@@ -374,6 +384,7 @@ def reload_synthesized(store, registry):
     数据库被篡改（源码换了但 sha256 没更新）直接拒绝加载，
     不把库写权限等同于代码执行权限。
     """
+    _require_local_demo()
     import hashlib as _hl
     rows = store.load_synthesized_tools()
     loaded = []

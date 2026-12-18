@@ -26,13 +26,15 @@ COPY ai-service/api/app_core.py ./ai-service/api/app_core.py
 COPY ai-service/api/routes_agent.py ./ai-service/api/routes_agent.py
 COPY ai-service/api/routes_enterprise.py ./ai-service/api/routes_enterprise.py
 COPY config ./config
+COPY models/light_classifier_weights.json ./models/
 COPY frontend ./frontend
 COPY docs/taxonomy.md ./docs/taxonomy.md
 COPY experiments/metrics.json ./experiments/metrics.json
 COPY scripts/defense_demo.py ./scripts/defense_demo.py
 
 # 零运行时依赖；editable 安装只为提供 `evoguard` CLI 入口。
-RUN pip install --no-cache-dir -e . \
+ARG INSTALL_TARGET=.
+RUN pip install --no-cache-dir -e "$INSTALL_TARGET" \
  && useradd --create-home --uid 10001 evoguard \
  && mkdir -p /app/data \
  && chown -R evoguard:evoguard /app/data

@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
 """Jobs / Audit / Health / Metrics / Enterprise 路由
-
-由 scripts/_split_app2.py 从 app.py 机械拆分；接口零变化。
-修改业务逻辑请改对应文件后重跑拆分脚本。
 """
 import app_core as _app_core
 globals().update({k: v for k, v in vars(_app_core).items()
@@ -57,7 +54,7 @@ def h_health(self):
     """
     d = CONTROLS.describe()
     self._send(200, {"ok": True, "version": VERSION,
-                     "auth_enabled": d["auth_enabled"],
+                     "auth_enabled": bool(BACKENDS["auth"]) or d["auth_enabled"],
                      "rate_limit": d["rate_limit"],
                      "mode": MODE,
                      "tenant": getattr(self, "_tenant_id", "default"),

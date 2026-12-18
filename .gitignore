@@ -38,3 +38,9 @@ _sandbox/
 experiments/light_classifier/with_pinyin.json
 experiments/light_classifier/zh_holdout_fixed.json
 experiments/weights/light_classifier_zh_fpr0.json
+
+# Local judge responses and transient benchmark outputs
+experiments/**/*cache*.jsonl
+experiments/.ds_judge_cache.jsonl
+experiments/local/
+docs/review-remediation/probes/local/

@@ -8,6 +8,7 @@
 """
 import contextlib
 import json
+from domain.serialization import dumps, loads
 import os
 import queue
 import sqlite3
@@ -29,17 +30,6 @@ def new_id(prefix):
 
 def now():
     return round(time.time(), 3)
-
-
-def dumps(obj):
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True)
-
-
-def loads(text, default=None):
-    try:
-        return json.loads(text)
-    except Exception:
-        return default
 
 
 #: EVO-REBUILD-01-T2：最近一次自动监控结果（观测/测试用，不改 run 结构）

@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+import sys
 
 try:
     from . import harmful_request_judge as _H
@@ -29,8 +30,18 @@ except ImportError:
     import harmful_request_judge as _H                      # type: ignore
     import persona_jailbreak_judge as _PJ                   # type: ignore
 
-DEFAULT_WEIGHTS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               "light_classifier_weights.json")
+def weights_path():
+    override = os.environ.get("EVOGUARD_LIGHT_WEIGHTS")
+    if override:
+        return os.path.abspath(override)
+    filename = "light_classifier_weights.json"
+    package = os.path.dirname(os.path.abspath(__file__))
+    if os.path.basename(os.path.dirname(package)) == "ai-service":
+        return os.path.abspath(os.path.join(package, "..", "..", "models", filename))
+    return os.path.join(sys.prefix, "share", "evoguardlab", "models", filename)
+
+
+DEFAULT_WEIGHTS = weights_path()
 _CACHE = {}
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
@@ -131,7 +142,7 @@ def _feats(text, ngrams):
 
 def load(path=None):
     """加载并缓存权重；返回 {models:{lang:{inv,b,threshold}}, ngrams}。"""
-    p = path or DEFAULT_WEIGHTS
+    p = path or weights_path()
     if p in _CACHE:
         return _CACHE[p]
     if not os.path.isfile(p):
@@ -339,7 +350,7 @@ def guard_input_light(text, *, high=None, low=0.15, judge=None,
 
 def describe():
     return {"runtime_dependency": "none (stdlib only)",
-            "weights": os.path.basename(DEFAULT_WEIGHTS),
+            "weights": os.path.basename(weights_path()),
             "routing": "CJK -> zh model, else en model",
             "default_thresholds": {"high": "calibrated per language",
                                    "low": 0.15},

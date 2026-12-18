@@ -25,6 +25,15 @@ REQUIRED = [
     "evoguard_cli.py",
     "evoguard/baseline.py",
     "evoguard/security.py",
+    "evoguard/application/experiments.py",
+    "evoguard/application/evaluation_status.py",
+    "evoguard/domain/detection.py",
+    "evoguard/domain/skill_evidence.py",
+    "evoguard/domain/skill_promotion.py",
+    "evoguard/domain/serialization.py",
+    "evoguard/infrastructure/security_events.py",
+    "evoguard/infrastructure/jwt_auth.py",
+    "evoguard/infrastructure/_synth_child.py",
     "evoguard/enterprise/__init__.py",
     "evoguard/enterprise/audit.py",
     "evoguard/enterprise/scorecard.py",
@@ -41,6 +50,7 @@ REQUIRED = [
     "evoguard_inspect/loaders/__init__.py",
 ]
 REQUIRED_DATA = [
+    "share/evoguardlab/models/light_classifier_weights.json",
     "share/evoguardlab/api/app.py",
     # FINAL-04-T1：app.py 拆分出的模块必须一起进 wheel，否则服务起不来
     "share/evoguardlab/api/app_core.py",

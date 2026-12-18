@@ -684,7 +684,7 @@ EVIDENCE_SOURCES = {
     "docs/review-remediation/probes/docker_image_verification.json": [
         "Dockerfile", "pyproject.toml"],
     "docs/review-remediation/probes/ci_references.json": [
-        ".github/workflows/test.yml"],
+        ".github/workflows/test.yml", ".github/workflows/integration.yml"],
     "docs/review-remediation/probes/soak_heap_stable.json": [
         "ai-service/evoguard/core.py"],
     "docs/review-remediation/probes/frontend_a11y.json": [
@@ -894,7 +894,7 @@ def c_static_names():
     import subprocess
     try:
         r = subprocess.run([sys.executable, "-m", "pyflakes"] + sorted(
-            glob.glob(os.path.join(ROOT, "ai-service", "evoguard", "*.py"))),
+            glob.glob(os.path.join(ROOT, "ai-service", "evoguard", "**", "*.py"), recursive=True)),
             capture_output=True, text=True, timeout=120)
     except FileNotFoundError:
         return _result("EG-024/static-names", True,

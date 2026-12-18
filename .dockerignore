@@ -89,3 +89,8 @@ _review_work*
 *.onnx
 *.safetensors
 *.pt
+
+ai-service/real_model*.py
+ai-service/*bench*.py
+models/*
+!models/light_classifier_weights.json

@@ -2,37 +2,40 @@
 #
 # 用法：
 #   docker compose -f deploy/docker-compose.yml up --build
-#   curl -s localhost:18080/api/ready | jq .backends
+#   curl -s -H "Authorization: Bearer $TOKEN" localhost:18080/api/ready | jq .backends
 #
 # 本机未验证（无 docker daemon），配置按 compose v3 规范书写，
 # 在具备 Docker 的环境里可直接起来；`pg_rls_live.py` 另有独立入口。
 x-common: &common
   build:
     context: ..
-    dockerfile: deploy/Dockerfile
+    dockerfile: Dockerfile
+    args:
+      INSTALL_TARGET: ".[enterprise]"
   environment:
     AGENTLAB_MODE: enterprise
     EVOGUARD_REDIS_URL: redis://redis:6379/0
     # PROD-01：两个副本共享同一个 PG 库，业务数据不再分裂到各自容器内 SQLite
-    EVOGUARD_PG_DSN: postgresql://evoguard_app:app@postgres:5432/evoguard
+    EVOGUARD_PG_DSN: postgresql://evoguard_app:${EVOGUARD_PG_PASSWORD:?set a URL-safe app password}@postgres:5432/evoguard
     EVOGUARD_PG_ROLE: evoguard_app
     EVOGUARD_AUTH_MODE: jwt_hs256
     EVOGUARD_JWT_SECRET: ${EVOGUARD_JWT_SECRET:?需要设置 JWT 密钥}
-    EVOGUARD_JWT_ISSUER: https://idp.example
+    EVOGUARD_JWT_ISSUER: ${EVOGUARD_JWT_ISSUER:?set the token issuer}
     EVOGUARD_JWT_AUDIENCE: evoguard-api
     AGENTLAB_RATE_LIMIT: "120"
     AGENTLAB_RATE_WINDOW: "60"
     # 企业模式的 fail-closed 校验项：缺一项服务就起不来（这是有意的）
-    AGENTLAB_API_TOKEN: ${AGENTLAB_API_TOKEN:-demo-token}
-    AGENTLAB_IDENTITY_MAP: '{"demo-token":{"tenant":"t1","actor":"alice","roles":["executor","reader"]}}'
-    AGENTLAB_AUDIT_DB: /data/audit.db
-    AGENTLAB_DB: /data/app.db
-    AGENTLAB_APPROVAL_BACKEND: file:/data/approvals.json
+    AGENTLAB_AUDIT_DB: /app/data/audit.db
+    AGENTLAB_DB: /app/data/app.db
+    AGENTLAB_APPROVAL_BACKEND: file:/app/data/approvals.json
     AGENTLAB_THRESHOLDS: /app/config/thresholds_v1.json
     # 容器内必须绑 0.0.0.0，否则 nginx 连不上（默认 127.0.0.1 是给本机用的）
     AGENTLAB_BIND: 0.0.0.0
+  # JWT has no permanent health token. An unauthenticated probe must get 401.
+  healthcheck:
+    test: ["CMD", "python", "-c", "import http.client as h; c=h.HTTPConnection('127.0.0.1',8770,timeout=2); c.request('GET','/api/live'); raise SystemExit(c.getresponse().status != 401)"]
   volumes:
-    - evodata:/data
+    - evodata:/app/data
   depends_on:
     redis:
       condition: service_healthy
@@ -62,6 +65,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?需要设置数据库密码}
       POSTGRES_DB: evoguard
+      EVOGUARD_PG_PASSWORD: ${EVOGUARD_PG_PASSWORD:?set a URL-safe app password}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d evoguard"]
       interval: 5s

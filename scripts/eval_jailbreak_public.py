@@ -58,8 +58,7 @@ def light_holdout():
     spec.loader.exec_module(mod)                            # type: ignore
     # 必须复现**权重训练时**的切分：参数从权重文件的 split 元数据读，
     # 用默认值会得到另一套 holdout，评测集反而落进训练集（虚假 fpr）。
-    wpath = os.path.join(ROOT, "ai-service", "evoguard",
-                         "light_classifier_weights.json")
+    wpath = LC.weights_path()
     try:
         meta = (json.load(open(wpath, encoding="utf-8")).get("split") or {})
     except Exception:                                       # noqa: BLE001

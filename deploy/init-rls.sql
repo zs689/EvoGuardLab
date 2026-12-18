@@ -2,9 +2,11 @@
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='evoguard_app') THEN
-    CREATE ROLE evoguard_app LOGIN PASSWORD 'app';
+    CREATE ROLE evoguard_app LOGIN;
   END IF;
 END $$;
+\getenv app_password EVOGUARD_PG_PASSWORD
+ALTER ROLE evoguard_app PASSWORD :'app_password';
 GRANT USAGE, CREATE ON SCHEMA public TO evoguard_app;
 
 
